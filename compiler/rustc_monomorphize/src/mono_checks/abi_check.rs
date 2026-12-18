@@ -210,6 +210,7 @@ fn check_instance_abi<'tcx>(tcx: TyCtxt<'tcx>, instance: Instance<'tcx>) {
 fn check_call_site_abi<'tcx>(
     tcx: TyCtxt<'tcx>,
     callee: Ty<'tcx>,
+    arg_tys: &[Ty<'tcx>],
     caller: Instance<'tcx>,
     loc: impl Fn() -> (Span, HirId) + Copy,
 ) {
@@ -262,17 +263,26 @@ fn check_call_site_abi<'tcx>(
         typing_env,
         ty::EarlyBinder::bind(tcx, callee),
     );
+    let num_fixed =
+        if arg_tys.is_empty() { 0 } else { callee.fn_sig(tcx).inputs().skip_binder().len() };
+    let extra_args = tcx.mk_type_list_from_iter(arg_tys.iter().skip(num_fixed).map(|&ty| {
+        caller.instantiate_mir_and_normalize_erasing_regions(
+            tcx,
+            typing_env,
+            ty::EarlyBinder::bind(tcx, ty),
+        )
+    }));
     let callee_abi = match callee.kind() {
         ty::FnPtr(..) => {
             let sig = callee.fn_sig(tcx);
-            match tcx.fn_abi_of_fn_ptr(typing_env.as_query_input((sig, ty::List::empty()))) {
+            match tcx.fn_abi_of_fn_ptr(typing_env.as_query_input((sig, extra_args))) {
                 Ok(callee_abi) => callee_abi,
                 Err(err) => {
                     codegen_handle_fn_abi_err(
                         tcx,
                         *err,
                         loc().0,
-                        FnAbiRequest::OfFnPtr { sig, extra_args: ty::List::empty() },
+                        FnAbiRequest::OfFnPtr { sig, extra_args },
                     );
                     // ABI failed to compute; this will not get through codegen.
                     return;
@@ -302,14 +312,14 @@ fn check_call_site_abi<'tcx>(
                     span_bug!(loc().0, "llvm.* function must use `extern \"llvm-intrinsic\"`");
                 }
             }
-            match tcx.fn_abi_of_instance(typing_env.as_query_input((instance, ty::List::empty()))) {
+            match tcx.fn_abi_of_instance(typing_env.as_query_input((instance, extra_args))) {
                 Ok(callee_abi) => callee_abi,
                 Err(err) => {
                     codegen_handle_fn_abi_err(
                         tcx,
                         *err,
                         loc().0,
-                        FnAbiRequest::OfInstance { instance, extra_args: ty::List::empty() },
+                        FnAbiRequest::OfInstance { instance, extra_args },
                     );
                     // ABI failed to compute; this will not get through codegen.
                     return;
@@ -330,10 +340,19 @@ fn check_callees_abi<'tcx>(tcx: TyCtxt<'tcx>, instance: Instance<'tcx>, body: &m
     for (bb, _data) in traversal::mono_reachable(body, tcx, instance) {
         let terminator = &body.basic_blocks[bb].terminator;
         match terminator.kind {
-            mir::TerminatorKind::Call { ref func, ref fn_span, .. }
-            | mir::TerminatorKind::TailCall { ref func, ref fn_span, .. } => {
+            mir::TerminatorKind::Call { ref func, ref args, ref fn_span, .. }
+            | mir::TerminatorKind::TailCall { ref func, ref args, ref fn_span, .. } => {
                 let callee_ty = func.ty(body, tcx);
-                check_call_site_abi(tcx, callee_ty, instance, || {
+                // Arguments a C-variadic callee receives beyond its signature are part of the call's
+                // ABI too.
+                let is_variadic = matches!(callee_ty.kind(), ty::FnDef(..) | ty::FnPtr(..))
+                    && callee_ty.fn_sig(tcx).c_variadic();
+                let arg_tys: Vec<_> = if is_variadic {
+                    args.iter().map(|arg| arg.node.ty(body, tcx)).collect()
+                } else {
+                    Vec::new()
+                };
+                check_call_site_abi(tcx, callee_ty, &arg_tys, instance, || {
                     let loc = Location {
                         block: bb,
                         statement_index: body.basic_blocks[bb].statements.len(),

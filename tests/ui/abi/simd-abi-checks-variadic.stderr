@@ -1,0 +1,11 @@
+error: this function call requires the `avx` target feature, which is not enabled in the caller
+  --> $DIR/simd-abi-checks-variadic.rs:19:14
+   |
+LL |     unsafe { sink(1, v) }
+   |              ^^^^^^^^^^ function called here
+   |
+   = note: the function has type `Simd<i64, 4>` in its signature, which is passed in SIMD vector registers under the "C" ABI
+   = help: consider enabling the missing target feature globally (`-C target-feature=+avx`) or locally (`#[target_feature(enable="avx")]`)
+
+error: aborting due to 1 previous error
+
