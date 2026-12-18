@@ -7,7 +7,7 @@ use rustc_abi::{
 };
 
 use crate::callconv::{ArgAbi, CastTarget, ComputeCallConv};
-use crate::spec::HasTargetSpec;
+use crate::spec::{HasTargetSpec, RustcAbi};
 
 /// Classification of "eightbyte" components.
 ///
@@ -47,9 +47,12 @@ struct Memory;
 const LARGEST_VECTOR_SIZE: usize = 512;
 const MAX_EIGHTBYTES: usize = LARGEST_VECTOR_SIZE / 64;
 
+/// With `softfloat`, floating-point and vector data is classified like integer data, so that no
+/// SSE register is used whatever target features are enabled.
 fn classify_arg<'a, Ty, C>(
     cx: &C,
     arg: &ArgAbi<'a, Ty>,
+    softfloat: bool,
 ) -> Result<[Option<Class>; MAX_EIGHTBYTES], Memory>
 where
     Ty: TyAbiInterface<'a, C> + Copy,
@@ -60,6 +63,7 @@ where
         layout: TyAndLayout<'a, Ty>,
         cls: &mut [Option<Class>],
         off: Size,
+        softfloat: bool,
     ) -> Result<(), Memory>
     where
         Ty: TyAbiInterface<'a, C> + Copy,
@@ -76,9 +80,11 @@ where
             BackendRepr::Scalar(scalar) => match scalar.primitive() {
                 Primitive::Bool | Primitive::Int(..) | Primitive::Pointer(_) => Class::Int,
                 Primitive::Float(Float::X87F80) => Class::X87,
+                Primitive::Float(_) if softfloat => Class::Int,
                 Primitive::Float(_) => Class::Sse,
             },
 
+            BackendRepr::SimdVector { .. } if softfloat => Class::Int,
             BackendRepr::SimdVector { .. } => Class::Sse,
 
             BackendRepr::SimdScalableVector { .. } => panic!("scalable vectors are unsupported"),
@@ -86,7 +92,7 @@ where
             BackendRepr::ScalarPair { .. } | BackendRepr::Memory { .. } => {
                 for i in 0..layout.fields.count() {
                     let field_off = off + layout.fields.offset(i);
-                    classify(cx, layout.field(cx, i), cls, field_off)?;
+                    classify(cx, layout.field(cx, i), cls, field_off, softfloat)?;
                 }
 
                 match &layout.variants {
@@ -94,7 +100,7 @@ where
                     Variants::Multiple { variants, .. } => {
                         // Treat enum variants like union members.
                         for variant_idx in variants.indices() {
-                            classify(cx, layout.for_variant(cx, variant_idx), cls, off)?;
+                            classify(cx, layout.for_variant(cx, variant_idx), cls, off, softfloat)?;
                         }
                     }
                 }
@@ -125,7 +131,7 @@ where
     }
 
     let mut cls = [None; MAX_EIGHTBYTES];
-    classify(cx, arg.layout, &mut cls, Size::ZERO)?;
+    classify(cx, arg.layout, &mut cls, Size::ZERO, softfloat)?;
     if n > 2 {
         if cls[0] != Some(Class::Sse) {
             return Err(Memory);
@@ -217,6 +223,7 @@ const MAX_SSE_REGS: usize = 8; // XMM0-7
 pub(crate) struct X86_64CallConv {
     int_regs: usize,
     sse_regs: usize,
+    softfloat: bool,
 }
 
 impl X86_64CallConv {
@@ -250,7 +257,7 @@ impl X86_64CallConv {
             arg.cast_to(CastTarget::offset_pair(Reg::x87_f80(), offset, Reg::x87_f80()));
             return;
         }
-        let mut cls_or_mem = classify_arg(cx, arg);
+        let mut cls_or_mem = classify_arg(cx, arg, self.softfloat);
 
         if is_arg && let Ok(cls) = cls_or_mem {
             if cls.contains(&Some(Class::X87)) {
@@ -329,8 +336,9 @@ where
     Ty: TyAbiInterface<'a, C> + Copy,
     C: HasDataLayout + HasTargetSpec,
 {
-    fn new(_cx: &C, _conv: CanonAbi, _c_variadic: bool) -> Self {
-        Self { int_regs: MAX_INT_REGS, sse_regs: MAX_SSE_REGS }
+    fn new(cx: &C, _conv: CanonAbi, _c_variadic: bool) -> Self {
+        let softfloat = cx.target_spec().rustc_abi == Some(RustcAbi::Softfloat);
+        Self { int_regs: MAX_INT_REGS, sse_regs: MAX_SSE_REGS, softfloat }
     }
 
     fn compute_ret_abi(&mut self, cx: &C, ret: &mut ArgAbi<'a, Ty>) {
