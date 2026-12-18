@@ -15,6 +15,12 @@ pub(crate) struct SymbolAlreadyDefined<'a> {
 }
 
 #[derive(Diagnostic)]
+#[diag("this target's soft float ABI needs LLVM {$version} or later")]
+pub(crate) struct SoftFloatAbiNeedsNewerLlvm {
+    pub version: String,
+}
+
+#[derive(Diagnostic)]
 #[diag("`-Zsanitizer=memtag` requires `-Ctarget-feature=+mte`")]
 pub(crate) struct SanitizerMemtagRequiresMte;
 

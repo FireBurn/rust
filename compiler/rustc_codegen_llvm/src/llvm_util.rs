@@ -29,6 +29,10 @@ use crate::{diagnostics, llvm};
 
 static INIT: Once = Once::new();
 
+/// The first LLVM that honours the `float-abi` module flag on x86-64 and AArch64 when a function
+/// enables FP or vector features. Older ones would pass those values in FP registers.
+const SOFT_FLOAT_ABI_WITH_FP_FEATURES: (u32, u32, u32) = (24, 0, 0);
+
 pub(crate) fn init(sess: &EarlySession) {
     unsafe {
         // Before we touch LLVM, make sure that multithreading is enabled.
@@ -37,6 +41,14 @@ pub(crate) fn init(sess: &EarlySession) {
         }
         INIT.call_once(|| {
             configure_llvm(sess);
+        });
+    }
+    // Checked for every session: one process can compile for several targets.
+    if sess.target.uses_soft_float_abi_with_fp_features()
+        && get_version() < SOFT_FLOAT_ABI_WITH_FP_FEATURES
+    {
+        sess.dcx().emit_fatal(diagnostics::SoftFloatAbiNeedsNewerLlvm {
+            version: format!("{}", SOFT_FLOAT_ABI_WITH_FP_FEATURES.0),
         });
     }
 }

@@ -356,7 +356,14 @@ impl Target {
                     self.llvm_abiname == LlvmAbi::Unspecified,
                     "`llvm_abiname` is unused on x86-64"
                 );
-                check!(self.llvm_floatabi.is_none(), "`llvm_floatabi` is unused on x86-64");
+                // A softfloat target may name the soft float ABI, which lets its functions enable
+                // SSE and AVX without changing how they are called.
+                check!(
+                    self.llvm_floatabi.is_none()
+                        || (self.llvm_floatabi == Some(FloatAbi::Soft)
+                            && self.rustc_abi == Some(RustcAbi::Softfloat)),
+                    "`llvm_floatabi` on x86-64 must be unset, or \"soft\" with the softfloat Rust ABI"
+                );
                 // FIXME: we do not currently set a target_abi for softfloat targets here, but we
                 // probably should, so we already allow it.
                 // FIXME: Ensure that target_abi = "x32" correlates with actually using that ABI.
@@ -437,7 +444,15 @@ impl Target {
                 )
             }
             Arch::AArch64 | Arch::Arm64EC => {
-                check!(self.llvm_floatabi.is_none(), "`llvm_floatabi` is unused on aarch64");
+                // A softfloat target may name the soft float ABI, which lets its functions enable
+                // FP and Advanced SIMD without changing how they are called.
+                check!(
+                    self.llvm_floatabi.is_none()
+                        || (self.arch == Arch::AArch64
+                            && self.llvm_floatabi == Some(FloatAbi::Soft)
+                            && self.rustc_abi == Some(RustcAbi::Softfloat)),
+                    "`llvm_floatabi` on aarch64 must be unset, or \"soft\" with the softfloat Rust ABI"
+                );
                 // FIXME: Ensure that target_abi = "ilp32" correlates with actually using that ABI.
                 // Do any of the others need a similar check?
                 check_matches!(

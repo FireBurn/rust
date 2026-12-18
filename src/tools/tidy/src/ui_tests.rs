@@ -222,6 +222,8 @@ fn check_unexpected_extension(check: &mut RunningCheck, file_path: &Path, ext: &
         "tests/ui/codegen/mismatched-data-layout.json", // testing mismatched data layout w/ custom targets
         "tests/ui/codegen/custom-target-invalid-llvm-target.json", // testing invalid custom targets
         "tests/ui/check-cfg/my-awesome-platform.json",  // testing custom targets with cfgs
+        "tests/ui/abi/x86_64-soft-float-abi.json",      // soft float ABI with FP features
+        "tests/ui/abi/aarch64-soft-float-abi.json",     // soft float ABI with FP features
         "tests/ui/argfile/commandline-argfile-badutf8.args", // passing args via a file
         "tests/ui/argfile/commandline-argfile.args",    // passing args via a file
         "tests/ui/crate-loading/auxiliary/libfoo.rlib", // testing loading a manually created rlib

@@ -187,6 +187,10 @@ impl CodegenBackend for GccCodegenBackend {
     }
 
     fn init(&mut self, sess: &EarlySession) -> (CodegenBackendInit, TargetConfig) {
+        if sess.target.uses_soft_float_abi_with_fp_features() {
+            sess.dcx().fatal("this target's soft float ABI is not supported by the GCC backend");
+        }
+
         fn file_paths(sysroot_path: &Path, sess: &EarlySession) -> Vec<PathBuf> {
             let rustlib_path = rustc_target::relative_target_rustlib_path(
                 sysroot_path,

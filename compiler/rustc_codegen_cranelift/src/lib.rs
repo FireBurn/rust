@@ -140,6 +140,10 @@ impl CodegenBackend for CraneliftCodegenBackend {
             (false, LtoCli::Unspecified | LtoCli::No) => {}
         }
 
+        if sess.target.uses_soft_float_abi_with_fp_features() {
+            sess.dcx().fatal("this target's soft float ABI is not supported by Cranelift");
+        }
+
         if sess.opts.cg.instrument_coverage() != InstrumentCoverage::No {
             sess.dcx()
                 .fatal("`-Cinstrument-coverage` is LLVM specific and not supported by Cranelift");

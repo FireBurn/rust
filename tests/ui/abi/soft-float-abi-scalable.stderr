@@ -1,0 +1,8 @@
+error: this function definition uses SIMD vector type `svint32_t` which is not currently supported with the chosen ABI
+  --> $DIR/soft-float-abi-scalable.rs:22:1
+   |
+LL | pub fn pass_scalable(_: svint32_t) {}
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ function defined here
+
+error: aborting due to 1 previous error
+

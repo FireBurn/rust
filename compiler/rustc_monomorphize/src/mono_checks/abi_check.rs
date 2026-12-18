@@ -102,6 +102,17 @@ fn do_check_simd_vector_abi<'tcx>(
                     });
                 }
             }
+            UsesVectorRegisters::ScalableVector
+                if tcx.sess.target.uses_soft_float_abi_with_fp_features() =>
+            {
+                // A soft float ABI has no way to pass a scalable vector.
+                let (span, _hir_id) = loc();
+                tcx.dcx().emit_err(diagnostics::AbiErrorUnsupportedVectorType {
+                    span,
+                    ty: arg_abi.layout.ty,
+                    is_call,
+                });
+            }
             UsesVectorRegisters::ScalableVector => {
                 let Some(required_feature) =
                     tcx.sess.target.features_for_correct_scalable_vector_abi()

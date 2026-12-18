@@ -1319,6 +1319,10 @@ impl Target {
     }
 
     pub fn features_for_correct_fixed_length_vector_abi(&self) -> &'static [(u64, &'static str)] {
+        if self.uses_soft_float_abi_with_fp_features() {
+            // LLVM splits vectors into general-purpose registers, which no C compiler matches.
+            return &[];
+        }
         match &self.arch {
             Arch::X86 | Arch::X86_64 => X86_FEATURES_FOR_CORRECT_FIXED_LENGTH_VECTOR_ABI,
             Arch::AArch64 | Arch::Arm64EC => AARCH64_FEATURES_FOR_CORRECT_FIXED_LENGTH_VECTOR_ABI,
@@ -1342,6 +1346,14 @@ impl Target {
             // when passing args in vector registers.
             Arch::Msp430 | Arch::SpirV | Arch::Xtensa | Arch::Other(_) => &[],
         }
+    }
+
+    /// Whether the target passes floating-point and vector values in general-purpose registers
+    /// while letting functions enable FP and vector features for their own use.
+    pub fn uses_soft_float_abi_with_fp_features(&self) -> bool {
+        matches!(self.arch, Arch::X86_64 | Arch::AArch64)
+            && self.rustc_abi == Some(RustcAbi::Softfloat)
+            && self.llvm_floatabi == Some(FloatAbi::Soft)
     }
 
     pub fn features_for_correct_scalable_vector_abi(&self) -> Option<&'static str> {
@@ -1437,6 +1449,13 @@ impl Target {
                             incompatible: &["soft-float"],
                         }
                     }
+                    _ if self.uses_soft_float_abi_with_fp_features() => {
+                        // LLVM takes the ABI from the `float-abi` module flag and passes
+                        // floating-point and vector values in general-purpose registers whatever
+                        // the function's features, so functions may enable SSE and AVX.
+                        // `soft-float` would take those registers away from them.
+                        FeatureConstraints { required: &[], incompatible: &["soft-float"] }
+                    }
                     Some(RustcAbi::Softfloat) => {
                         // Softfloat ABI, requires corresponding target feature. That feature trumps
                         // `x87` and all other FPU features so those do not matter.
@@ -1470,6 +1489,12 @@ impl Target {
                 // Aarch64 has no sane ABI specifier, and LLVM doesn't even have a way to force
                 // the use of soft-float, so all we can do here is some crude hacks.
                 match self.rustc_abi {
+                    _ if self.uses_soft_float_abi_with_fp_features() => {
+                        // LLVM takes the ABI from the `float-abi` module flag and passes
+                        // floating-point and vector values in general-purpose registers whatever
+                        // the function's features, so functions may enable `neon`.
+                        NOTHING
+                    }
                     Some(RustcAbi::Softfloat) => {
                         // LLVM will use float registers when `fp-armv8` is available, e.g. for
                         // calls to built-ins. The only way to ensure a consistent softfloat ABI
