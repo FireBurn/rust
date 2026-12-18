@@ -1,5 +1,6 @@
 use rustc_abi::{
-    Align, BackendRepr, CVariadicStatus, Endian, Float, HasDataLayout, Integer, Primitive, Size,
+    Align, BackendRepr, CVariadicStatus, Endian, Float, HasDataLayout, Integer, Primitive,
+    Signedness, Size,
 };
 use rustc_middle::ty::layout::TyAndLayout;
 use rustc_span::bug;
@@ -227,7 +228,10 @@ fn emit_aapcs_va_arg<'a, 'tcx, Bx: BuilderMethods<'a, 'tcx>>(
     let zero = bx.const_i32(0);
     let offset_align = Align::FOUR;
 
-    let gr_type = layout.ty.is_any_ptr() || layout.ty.is_integral();
+    // A softfloat ABI passes floating-point values in general-purpose registers, and the callee
+    // saves no FP/SIMD registers.
+    let is_soft_float_abi = bx.tcx().sess.target.rustc_abi == Some(RustcAbi::Softfloat);
+    let gr_type = layout.ty.is_any_ptr() || layout.ty.is_integral() || is_soft_float_abi;
     let (reg_off, reg_top, slot_size) = if gr_type {
         let nreg = layout.size.bytes().div_ceil(8);
         (gr_offs, gr_top, nreg * 8)
@@ -579,6 +583,16 @@ fn emit_x86_64_sysv64_va_arg<'a, 'tcx, Bx: BuilderMethods<'a, 'tcx>>(
     // ```
     let layout = layout.peel_transparent_wrappers_from_non_1zst(bx);
 
+    // A softfloat ABI passes floating-point values in general-purpose registers, and the callee
+    // saves no SSE registers, so classify them as the integers they travel as.
+    let is_soft_float_abi = bx.tcx().sess.target.rustc_abi == Some(RustcAbi::Softfloat);
+    let class = |p: Primitive| match p {
+        Primitive::Float(float) if is_soft_float_abi => {
+            Primitive::Int(Integer::from_size(float.size()).unwrap(), Signedness::Unsigned)
+        }
+        p => p,
+    };
+
     // AMD64-ABI 3.5.7p5: Step 1. Determine whether type may be passed
     // in the registers. If not go to step 7.
 
@@ -589,7 +603,7 @@ fn emit_x86_64_sysv64_va_arg<'a, 'tcx, Bx: BuilderMethods<'a, 'tcx>>(
     let mut num_gp_registers = 0;
     let mut num_fp_registers = 0;
 
-    let mut registers_for_primitive = |p| match p {
+    let mut registers_for_primitive = |p| match class(p) {
         Primitive::Int(integer, _signedness) => {
             num_gp_registers += integer.size().bytes().div_ceil(8) as u32;
         }
@@ -674,7 +688,7 @@ fn emit_x86_64_sysv64_va_arg<'a, 'tcx, Bx: BuilderMethods<'a, 'tcx>>(
     let gp_align = Align::EIGHT;
 
     let (reg_addr, reg_align) = match layout.layout.backend_repr() {
-        BackendRepr::Scalar(scalar) => match scalar.primitive() {
+        BackendRepr::Scalar(scalar) => match class(scalar.primitive()) {
             Primitive::Int(_, _) | Primitive::Pointer(_) => {
                 (bx.inbounds_ptradd(reg_save_area_v, gp_offset_v), gp_align)
             }
@@ -688,7 +702,7 @@ fn emit_x86_64_sysv64_va_arg<'a, 'tcx, Bx: BuilderMethods<'a, 'tcx>>(
             let align_lo = layout.field(bx, 0).layout.align();
             let align_hi = layout.field(bx, 1).layout.align();
 
-            match (scalar1.primitive(), scalar2.primitive()) {
+            match (class(scalar1.primitive()), class(scalar2.primitive())) {
                 (Primitive::Float(_), Primitive::Float(_)) => {
                     // SSE registers are spaced 16 bytes apart in the register save
                     // area, we need to collect the two eightbytes together.
@@ -717,7 +731,7 @@ fn emit_x86_64_sysv64_va_arg<'a, 'tcx, Bx: BuilderMethods<'a, 'tcx>>(
                     let gp_addr = bx.inbounds_ptradd(reg_save_area_v, gp_offset_v);
                     let fp_addr = bx.inbounds_ptradd(reg_save_area_v, fp_offset_v);
 
-                    let (reg_lo_addr, reg_hi_addr) = match scalar1.primitive() {
+                    let (reg_lo_addr, reg_hi_addr) = match class(scalar1.primitive()) {
                         Primitive::Float(_) => (fp_addr, gp_addr),
                         Primitive::Int(_, _) | Primitive::Pointer(_) => (gp_addr, fp_addr),
                         Primitive::Bool => bug!("bool should not be allowed in va_arg"),
