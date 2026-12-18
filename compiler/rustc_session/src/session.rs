@@ -1834,6 +1834,16 @@ fn validate_commandline_args_with_session_available(sess: &Session) {
         }
     }
 
+    if let Some(align) = sess.opts.unstable_opts.stack_alignment {
+        if !matches!(sess.target.arch, Arch::X86 | Arch::X86_64) {
+            sess.dcx().emit_err(diagnostics::StackAlignmentRequiresX86OrX8664);
+        }
+        let min = u32::from(sess.target.pointer_width / 8);
+        if !align.is_power_of_two() || align < min {
+            sess.dcx().emit_err(diagnostics::StackAlignmentInvalid { align, min });
+        }
+    }
+
     if let Some(regparm) = sess.opts.unstable_opts.regparm {
         if regparm > 3 {
             sess.dcx().emit_err(diagnostics::UnsupportedRegparm { regparm });

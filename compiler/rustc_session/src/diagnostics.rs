@@ -678,6 +678,17 @@ pub(crate) struct FunctionReturnThunkExternRequiresNonLargeCodeModel;
 pub(crate) struct IndirectBranchCsPrefixRequiresX86OrX8664;
 
 #[derive(Diagnostic)]
+#[diag("`-Zstack-alignment` is only supported on x86 and x86_64")]
+pub(crate) struct StackAlignmentRequiresX86OrX8664;
+
+#[derive(Diagnostic)]
+#[diag("`-Zstack-alignment={$align}` must be a power of two of at least {$min}")]
+pub(crate) struct StackAlignmentInvalid {
+    pub(crate) align: u32,
+    pub(crate) min: u32,
+}
+
+#[derive(Diagnostic)]
 #[diag("`-Zregparm={$regparm}` is unsupported (valid values 0-3)")]
 pub(crate) struct UnsupportedRegparm {
     pub(crate) regparm: u32,

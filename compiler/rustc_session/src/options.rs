@@ -3032,6 +3032,9 @@ written to standard error output)"),
         "location for writing split DWARF objects (`.dwo`) if enabled"),
     split_lto_unit: Option<bool> = (None, parse_opt_bool, [TRACKED],
         "enable LTO unit splitting (default: no)"),
+    stack_alignment: Option<u32> = (None, parse_opt_number, [TRACKED] { TARGET_MODIFIER: StackAlignment },
+        "assume the stack is aligned to N bytes at function entry, like Clang's `-mstack-alignment`.
+        It is UNSOUND to link together crates that use different values for this flag!"),
     src_hash_algorithm: Option<SourceFileHashAlgorithm> = (None, parse_src_file_hash, [TRACKED],
         "hash algorithm of source files in debug info (`md5`, `sha1`, or `sha256`)"),
     #[rustc_lint_opt_deny_field_access("use `Session::stack_protector` instead of this field")]
